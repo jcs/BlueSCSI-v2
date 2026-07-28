@@ -32,6 +32,7 @@ extern "C" {
 #include <SdFat.h>
 #include <sdio.h>
 #include <scsi.h>
+#include <tls.h>
 #include <assert.h>
 #include <hardware/gpio.h>
 #include <hardware/pio.h>
@@ -1235,6 +1236,13 @@ void platform_disable_led(void)
     g_led_write_func = platform_write_led_noop;
     logmsg("Disabling status LED");
 }
+
+#ifdef BLUESCSI_TLS
+void platform_tls_init(void)
+{
+    scsiTLSInit();
+}
+#endif
 
 #ifdef BLUESCSI_ULTRA_WIDE
 void platform_use_sca_led(void)

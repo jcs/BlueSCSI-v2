@@ -105,6 +105,10 @@ SECTIONS
         *minIni*(.text .text*)
         *CUEParser*(.text .text*)
 
+        /* Keep TLS offloading code out of RAM */
+        *libbearssl.a:(.text .text*)
+        *tls.c.o(.text .text*)
+
         /* CYW43/TinyUSB stay in RAM (not listed here) because WiFi and
          * USB operations interleave with SCSI transfers on DaynaPORT.
          * The low-level SPI bus driver (cyw43_bus_pio_spi.c) is already

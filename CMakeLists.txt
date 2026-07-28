@@ -185,6 +185,12 @@ set(ZIPPARSER_SOURCES
     lib/ZipParser/zip_parser.cpp
 )
 
+# TLS offloading with BearSSL
+file(GLOB_RECURSE BEARSSL_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/lib/BearSSL/src/*.c)
+set(TLS_SOURCES
+    lib/SCSI2SD/src/firmware/tls.c
+)
+
 # Include directories
 set(INCLUDE_DIRS
     src
@@ -242,6 +248,18 @@ set(CXX_ONLY_FLAGS
 # SDK libraries are built with -Os but our code benefits from -O2's
 # more aggressive inlining and loop optimization on the SCSI hot path.
 list(APPEND COMMON_FLAGS -O2)
+
+# TLS offloading with BearSSL
+if(BLUESCSI_TARGET MATCHES "^Pico_DaynaPORT$|^Pico_2_DaynaPORT$|^Ultra$")
+    add_library(bearssl STATIC ${BEARSSL_SOURCES})
+    target_include_directories(bearssl PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/BearSSL/src)
+    target_include_directories(bearssl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/lib/BearSSL/inc)
+    target_compile_options(bearssl PRIVATE -w -Os)
+    if(BLUESCSI_TARGET STREQUAL "Pico_DaynaPORT")
+		# select BearSSL's 15-bit limb code paths on Cortex-M0+ has no UMULL
+        target_compile_definitions(bearssl PRIVATE BR_LOMUL=1)
+    endif()
+endif()
 
 # =============================================================================
 # Main firmware executable
@@ -326,16 +344,20 @@ if(BLUESCSI_TARGET STREQUAL "Pico")
 
 elseif(BLUESCSI_TARGET STREQUAL "Pico_DaynaPORT")
     # BlueSCSI Pico with DaynaPORT (Pico W)
-    target_sources(BlueSCSI PRIVATE ${NETWORK_SOURCES})
+    target_sources(BlueSCSI PRIVATE ${TLS_SOURCES} ${NETWORK_SOURCES})
     target_compile_definitions(BlueSCSI PRIVATE
         BLUESCSI_V2
         BLUESCSI_MCU_RP20XX
         BLUESCSI_NETWORK
+        BLUESCSI_TLS
         BLUESCSI_DAYNAPORT
         PICO_CYW43_SUPPORTED=1
         CYW43_PIO_CLOCK_DIV_DYNAMIC=1
+		# reduce queue size to fit TLS
+        NETWORK_PACKET_QUEUE_SIZE=10
+        LOGBUFSIZE=4096
     )
-    target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll)
+    target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll bearssl pico_rand)
     set_target_properties(BlueSCSI PROPERTIES OUTPUT_NAME "BlueSCSI_Pico_DaynaPORT")
 
 elseif(BLUESCSI_TARGET STREQUAL "Pico_Audio_SPDIF")
@@ -365,17 +387,18 @@ elseif(BLUESCSI_TARGET STREQUAL "Pico_2")
 
 elseif(BLUESCSI_TARGET STREQUAL "Pico_2_DaynaPORT")
     # BlueSCSI Pico 2 with DaynaPORT (Pico 2 W)
-    target_sources(BlueSCSI PRIVATE ${NETWORK_SOURCES})
+    target_sources(BlueSCSI PRIVATE ${TLS_SOURCES} ${NETWORK_SOURCES})
     target_compile_definitions(BlueSCSI PRIVATE
         BLUESCSI_V2
         BLUESCSI_MCU_RP23XX
         BLUESCSI_PICO_2_DAYNAPORT
         BLUESCSI_NETWORK
+        BLUESCSI_TLS
         BLUESCSI_DAYNAPORT
         PICO_CYW43_SUPPORTED=1
         CYW43_PIO_CLOCK_DIV_DYNAMIC=1
     )
-    target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll)
+    target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll bearssl pico_rand)
     set_target_properties(BlueSCSI PROPERTIES OUTPUT_NAME "BlueSCSI_Pico_2_DaynaPORT")
 
 elseif(BLUESCSI_TARGET STREQUAL "Pico_2_Audio_SPDIF")
@@ -397,19 +420,20 @@ elseif(BLUESCSI_TARGET STREQUAL "Pico_2_Audio_SPDIF")
 
 elseif(BLUESCSI_TARGET STREQUAL "Ultra")
     # BlueSCSI Ultra (RP2350B with I2S audio + network)
-    target_sources(BlueSCSI PRIVATE ${NETWORK_SOURCES} ${AUDIO_I2S_SOURCES})
+    target_sources(BlueSCSI PRIVATE ${TLS_SOURCES} ${NETWORK_SOURCES} ${AUDIO_I2S_SOURCES})
     target_compile_definitions(BlueSCSI PRIVATE
         BLUESCSI_ULTRA
         BLUESCSI_MCU_RP23XX
         ENABLE_AUDIO_OUTPUT
         ENABLE_AUDIO_OUTPUT_I2S
         BLUESCSI_NETWORK
+        BLUESCSI_TLS
         BLUESCSI_DAYNAPORT
         BLUESCSI_RM2
         CYW43_PIO_CLOCK_DIV_DYNAMIC=1
         LOGBUFSIZE=65536
     )
-    target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll)
+    target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll bearssl pico_rand)
     set_target_properties(BlueSCSI PROPERTIES OUTPUT_NAME "BlueSCSI_Ultra")
 
 elseif(BLUESCSI_TARGET STREQUAL "Ultra_Wide")
@@ -538,7 +562,7 @@ target_include_directories(BlueSCSI_bootloader PRIVATE
 # Get main target's compile definitions, filter out network-related ones for bootloader
 get_target_property(MAIN_DEFINES BlueSCSI COMPILE_DEFINITIONS)
 set(BOOTLOADER_DEFINES ${MAIN_DEFINES})
-list(FILTER BOOTLOADER_DEFINES EXCLUDE REGEX "BLUESCSI_NETWORK|BLUESCSI_DAYNAPORT|BLUESCSI_RM2|CYW43_PIO_CLOCK_DIV_DYNAMIC|PICO_CYW43_SUPPORTED")
+list(FILTER BOOTLOADER_DEFINES EXCLUDE REGEX "BLUESCSI_NETWORK|BLUESCSI_TLS|BLUESCSI_DAYNAPORT|BLUESCSI_RM2|CYW43_PIO_CLOCK_DIV_DYNAMIC|PICO_CYW43_SUPPORTED")
 target_compile_definitions(BlueSCSI_bootloader PRIVATE
     ${BOOTLOADER_DEFINES}
     BLUESCSI_BOOTLOADER_MAIN

@@ -253,6 +253,8 @@ static const char * typeToChar(int deviceType)
       return "ZIP100";
     case S2S_CFG_PRINTER:
       return "Printer";
+    case S2S_CFG_TLS:
+      return "TLS";
     default:
       return "Unknown";
   }
@@ -562,11 +564,18 @@ bool findHDDImages()
       bool is_ne = (tolower(name[0]) == 'n' && tolower(name[1]) == 'e');
       bool is_am = (tolower(name[0]) == 'a' && tolower(name[1]) == 'm');
 #endif // BLUESCSI_NETWORK
+#ifdef BLUESCSI_TLS
+      // Three-letter prefix, so it does not collide with TP (tape)
+      bool is_tls = (tolower(name[0]) == 't' && tolower(name[1]) == 'l' && tolower(name[2]) == 's');
+#endif // BLUESCSI_TLS
 
       if (is_hd || is_cd || is_fd || is_mo || is_re || is_tp || is_zp || is_pr
 #ifdef BLUESCSI_NETWORK
         || is_ne || is_am
 #endif // BLUESCSI_NETWORK
+#ifdef BLUESCSI_TLS
+        || is_tls
+#endif // BLUESCSI_TLS
       )
       {
         // Check if the image should be loaded to microcontroller flash ROM drive
@@ -586,8 +595,9 @@ bool findHDDImages()
 
         // Parse SCSI device ID
         int file_name_length = strlen(name);
-        if(file_name_length > 2) { // HD[N]
-          int tmp_id = name[HDIMG_ID_POS] - '0';
+#ifdef BLUESCSI_TLS
+        if(is_tls) { // TLS[N], no LUN
+          int tmp_id = (file_name_length > 3 ? name[3] - '0' : -1);
 
           if(tmp_id > -1 && tmp_id < 8)
           {
@@ -599,13 +609,30 @@ bool findHDDImages()
             id = usedDefaultId++;
           }
         }
+        else
+#endif // BLUESCSI_TLS
+        {
+          if(file_name_length > 2) { // HD[N]
+            int tmp_id = name[HDIMG_ID_POS] - '0';
 
-        // Parse SCSI LUN number
-        if(file_name_length > 3) { // HD0[N]
-          int tmp_lun = name[HDIMG_LUN_POS] - '0';
+            if(tmp_id > -1 && tmp_id < 8)
+            {
+              id = tmp_id; // If valid id, set it, else use default
+              use_prefix = true;
+            }
+            else
+            {
+              id = usedDefaultId++;
+            }
+          }
 
-          if(tmp_lun > -1 && tmp_lun < NUM_SCSILUN) {
-            lun = tmp_lun; // If valid id, set it, else use default
+          // Parse SCSI LUN number
+          if(file_name_length > 3) { // HD0[N]
+            int tmp_lun = name[HDIMG_LUN_POS] - '0';
+
+            if(tmp_lun > -1 && tmp_lun < NUM_SCSILUN) {
+              lun = tmp_lun; // If valid id, set it, else use default
+            }
           }
         }
 
@@ -650,6 +677,9 @@ bool findHDDImages()
         if (is_tp) type = S2S_CFG_SEQUENTIAL;
         if (is_zp) type = S2S_CFG_ZIP100;
         if (is_pr) type = S2S_CFG_PRINTER;
+#ifdef BLUESCSI_TLS
+        if (is_tls) type = S2S_CFG_TLS;
+#endif // BLUESCSI_TLS
 
         g_scsi_settings.initDevice(id & 7, type);
         // Open the image file
@@ -705,7 +735,7 @@ bool findHDDImages()
       int capacity_kB = ((uint64_t)cfg->scsiSectors * cfg->bytesPerSector) / 1024;
 
       if (cfg->deviceType == S2S_CFG_NETWORK || cfg->deviceType == S2S_CFG_AMIGAWIFI ||
-          cfg->deviceType == S2S_CFG_PRINTER)
+          cfg->deviceType == S2S_CFG_PRINTER || cfg->deviceType == S2S_CFG_TLS)
       {
         logmsg("ID: ", (int)s2s_getTargetId(cfg),
               ", Type: ", typeToChar((int)cfg->deviceType));
@@ -1049,6 +1079,11 @@ STATIC_TESTABLE void reinitSCSI()
     }
   }
 #endif // BLUESCSI_NETWORK
+
+#ifdef BLUESCSI_TLS
+  platform_tls_init();
+#endif // BLUESCSI_TLS
+
   logmsg("");
 }
 
