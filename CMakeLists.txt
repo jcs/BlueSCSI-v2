@@ -408,7 +408,7 @@ elseif(BLUESCSI_TARGET STREQUAL "Ultra")
         BLUESCSI_DAYNAPORT
         BLUESCSI_RM2
         CYW43_PIO_CLOCK_DIV_DYNAMIC=1
-        LOGBUFSIZE=65536
+        LOGBUFSIZE=32768
     )
     target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll)
     set_target_properties(BlueSCSI PROPERTIES OUTPUT_NAME "BlueSCSI_Ultra")
